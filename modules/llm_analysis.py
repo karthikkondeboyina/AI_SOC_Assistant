@@ -180,11 +180,33 @@ Generate the structured defensive SOC advisory report strictly following the req
         }
     else:
         print(f"[-] Gemini API invocation failure across candidate models: {err_msg}")
+        fallback_report = f"""### 1. Incident Executive Summary
+**[OFFLINE FALLBACK MODE]** Automated detection flagged Incident `{incident.get('incident_id', 'UNKNOWN')}` as **{category}** with **{severity}** severity (Risk Score: **{risk_score}/100**, Confidence: **{conf:.1f}%**). Live Gemini API generation is currently unavailable ({err_msg}); this advisory was generated using the local defensive fallback template.
+
+### 2. Technical Evidence Analysis
+- **Correlated Event Flows:** {events_count}
+- **Mapped MITRE ATT&CK:** {mitre_tech} - {mitre_name}
+- **Observed Evidence:** {evidence}
+
+### 3. Potential Security Impact
+If unmitigated, **{category}** activity may degrade service availability, expose authentication endpoints, or indicate active reconnaissance/exploitation attempts against the targeted host.
+
+### 4. Recommended Tier-2 Investigation Steps
+1. Validate the source IP address and target host logs around the incident timestamp.
+2. Check for correlated authentication failures, unusual outbound connections, or lateral movement.
+3. Cross-reference the observed evidence against the retrieved NIST SP 800-61 and MITRE ATT&CK guidance.
+
+### 5. Defensive Mitigation & Containment Recommendations
+1. Apply targeted rate-limiting or perimeter firewall blocks for confirmed malicious source IPs after analyst verification.
+2. Enforce MFA and review account lockouts if authentication abuse is involved.
+3. Document findings and update the incident triage status once containment is verified.
+"""
         return {
-            "success": False,
-            "error_type": "API_ERROR",
-            "message": f"Gemini API Error: {err_msg}",
-            "report": None
+            "success": True,
+            "error_type": "OFFLINE_FALLBACK",
+            "report": fallback_report,
+            "model_used": "Offline-Fallback-Engine",
+            "disclaimer": "Offline fallback advisory generated due to Gemini API unavailability; human analyst review required."
         }
 
 def ask_incident_question(

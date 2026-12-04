@@ -30,7 +30,10 @@ from config.settings import (
     DATABASE_PATH,
     ASSETS_DIR,
     GEMINI_API_KEY,
-    GEMINI_MODEL
+    GEMINI_MODEL,
+    SOC_API_HOST,
+    SOC_API_PORT,
+    SOC_AGENT_TOKEN
 )
 from modules.preprocessing import clean_dataset, clean_label_string
 from modules.feature_validation import validate_dataset_schema
@@ -53,7 +56,10 @@ from modules.database import (
     get_recent_security_events,
     get_live_monitoring_metrics,
     convert_alert_to_incident,
-    get_incident_distribution_metrics
+    get_incident_distribution_metrics,
+    save_security_events_batch,
+    save_live_alert,
+    register_or_update_agent
 )
 from modules.incident_manager import group_suspicious_flows_into_incidents
 from modules.llm_analysis import is_gemini_configured, analyze_security_incident, ask_incident_question
@@ -63,8 +69,6 @@ from utils.helpers import format_number, format_bytes, get_severity_badge_html
 from modules.live_monitor.windows_collector import WindowsSecurityLogCollector
 from modules.live_monitor.detection_rules import get_live_detection_engine
 from simulation.simulate_logs import generate_scenario_events
-from config.settings import SOC_API_HOST, SOC_API_PORT, SOC_AGENT_TOKEN
-import httpx
 
 # ==============================================================================
 # 1. PAGE CONFIGURATION & STYLING
@@ -400,6 +404,7 @@ elif page == "📡 Live Security Monitor":
 
     # Fast non-blocking API probe (cached)
     api_online = check_api_health(SOC_API_HOST, SOC_API_PORT)
+    auto_refresh = st.toggle("🔄 Enable Real-Time Telemetry Auto-Refresh (5s)", value=False)
 
     # Top KPI Metrics Cards
     k1, k2, k3, k4, k5, k6 = st.columns(6)
@@ -601,6 +606,10 @@ elif page == "📡 Live Security Monitor":
                     
                 st.success(f"Stream complete! Ingested {inserted} synthetic events. Triggered **{len(triggered)}** threat detection alerts!")
                 st.rerun()
+
+    if auto_refresh:
+        time.sleep(5)
+        st.rerun()
 
 # ==============================================================================
 # PAGE: AGENT MANAGEMENT
@@ -1138,6 +1147,17 @@ elif page == "🛡️ Security Incidents":
                         st.session_state.selected_incident_id = inc["incident_id"]
                         st.info(f"Selected {inc['incident_id']} for investigation. Switch to the 'AI Investigation' page in the sidebar.")
 
+                col_act1, col_act2 = st.columns(2)
+                with col_act1:
+                    if st.button("🛑 Block Attacker IP (Simulated Firewall)", key=f"block_ip_{inc['incident_id']}", width='stretch'):
+                        st.toast("🛡️ Generated Firewall Rule: iptables -A INPUT -s <ATTACKER_IP> -j DROP", icon="🛡️")
+                        update_incident_status(inc["incident_id"], "Resolved")
+                        st.success(f"Incident {inc['incident_id']} contained (simulated) & marked Resolved!")
+                        st.rerun()
+                with col_act2:
+                    if st.button("🔒 Isolate Endpoint Host (Simulated)", key=f"iso_host_{inc['incident_id']}", width='stretch'):
+                        st.toast("💻 Simulated host isolation directive queued for analyst sign-off.", icon="💻")
+
 # ==============================================================================
 # PAGE 6: AI INVESTIGATION
 # ==============================================================================
@@ -1164,7 +1184,9 @@ elif page == "🤖 AI Investigation":
             default_idx = incident_ids.index(st.session_state.selected_incident_id)
             
         selected_id = st.selectbox("Select Security Incident for Investigation", incident_ids, index=default_idx)
-        st.session_state.selected_incident_id = selected_id
+        if st.session_state.selected_incident_id != selected_id:
+            st.session_state.selected_incident_id = selected_id
+            st.session_state.chat_history = []
         
         current_inc = get_incident_by_id(selected_id)
         
